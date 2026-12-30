@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+sqlalchemy
+psycopg[binary]
+pgvector
+alembic
+pyjwt
+python-multipart
+celery
+redis
+litellm
+pypdf
+python-docx
