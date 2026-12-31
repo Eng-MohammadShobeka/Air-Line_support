@@ -5,6 +5,7 @@ import httpx
 from app.services import llm
 
 real_embed = llm.embed
+real_complete = llm.complete
 
 def test_missing_embedding_configuration_returns_cors_visible_error(client, auth, monkeypatch):
     monkeypatch.setattr(llm, "embed", real_embed)
@@ -60,6 +61,34 @@ def test_unsupported_openai_region_returns_actionable_error(client, auth, monkey
     assert response.status_code == 503
     assert "غير متاحة من بلدك أو منطقتك" in response.json()["detail"]
     assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+
+def test_ollama_embedding_uses_database_dimension(monkeypatch):
+    monkeypatch.setattr(llm, "embed", real_embed)
+    monkeypatch.setenv("EMBED_MODEL", "ollama/qwen3-embedding:4b")
+    seen = {}
+
+    def fake_request(path, payload, timeout):
+        seen.update(path=path, payload=payload, timeout=timeout)
+        return {"embeddings": [[0.0] * 1536]}
+
+    monkeypatch.setattr(llm, "_ollama_request", fake_request)
+    assert len(llm.embed(["سؤال تجريبي"])[0]) == 1536
+    assert seen["path"] == "/api/embed"
+    assert seen["payload"]["dimensions"] == 1536
+
+def test_ollama_completion_uses_local_chat_api(monkeypatch):
+    monkeypatch.setattr(llm, "complete", real_complete)
+    monkeypatch.setenv("LLM_MODEL", "ollama/qwen3:1.7b")
+    seen = {}
+
+    def fake_request(path, payload, timeout):
+        seen.update(path=path, payload=payload, timeout=timeout)
+        return {"message": {"content": "إجابة محلية"}}
+
+    monkeypatch.setattr(llm, "_ollama_request", fake_request)
+    assert llm.complete("تعليمات", "سؤال") == "إجابة محلية"
+    assert seen["path"] == "/api/chat"
+    assert seen["payload"]["model"] == "qwen3:1.7b"
 
 def test_health(client):
     response = client.get("/health")

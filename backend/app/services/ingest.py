@@ -3,12 +3,15 @@ from docx import Document as Docx
 from pypdf import PdfReader
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
-from ..core.config import REDIS_URL
+from ..core.config import ENV, REDIS_URL
 from ..core.db import engine
 from ..models import Chunk, Document
 from . import llm
 
 celery = Celery("ingest", broker=REDIS_URL)
+if ENV in {"dev", "development"}:
+    celery.conf.task_always_eager = True
+    celery.conf.task_eager_propagates = True
 
 def extract(path: str) -> str:
     if path.endswith(".pdf"):

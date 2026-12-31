@@ -34,7 +34,6 @@ def clean(monkeypatch):
     # نموذج وهمي: كل النصوص لها نفس المتجه
     monkeypatch.setattr(llm, "embed", lambda texts: [[1.0] + [0.0] * 1535 for _ in texts])
     monkeypatch.setattr(llm, "complete", lambda system, user: "الإجابة [1]")
-    monkeypatch.setattr(ingest.ingest, "delay", lambda document_id: ingest.ingest(document_id))
     security._hits.clear()
     with engine.begin() as c:
         table_names = ", ".join(sorted(Base.metadata.tables))

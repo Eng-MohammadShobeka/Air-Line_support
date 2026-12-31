@@ -2,10 +2,21 @@
 
 ## التشغيل
     cp .env.example .env
-    # عيّن JWT_SECRET إلى قيمة عشوائية، وLLM_MODEL وEMBED_MODEL ومفتاح المزود
+    # غيّر JWT_SECRET إلى قيمة عشوائية خاصة بك
     docker compose up --build
 - الواجهة: http://localhost:3000
 - توثيق API: http://localhost:8000/docs
+
+## الذكاء الاصطناعي المحلي على Windows
+1. ثبّت Ollama وشغّله.
+2. نزّل النماذج المحلية:
+       ollama pull qwen3:1.7b
+       ollama pull qwen3-embedding:4b
+3. تأكد أن `.env` يستخدم نماذج `ollama/...` وأن `OLLAMA_BASE_URL` يشير إلى خدمة Ollama.
+4. أعد تشغيل الـAPI. في وضع التطوير (`APP_ENV=dev`) تُعالج المستندات مباشرة ولا يلزم Redis؛ الإنتاج يحتاج Redis وعامل Celery.
+5. ارفع مستندات سياسات شركة الطيران من لوحة الإدارة وانشرها قبل اختبار إجابات السياسات.
+
+عند تشغيل الـAPI داخل Docker على Windows، استخدم `http://host.docker.internal:11434` بدل `localhost` في `OLLAMA_BASE_URL`.
 
 ## البنية
     backend/app/api/          المسارات (HTTP فقط)
