@@ -9,6 +9,10 @@ def _configured_model(name: str) -> str:
         raise LLMConfigurationError(
             f"خدمة الذكاء الاصطناعي غير مهيأة: أضف {name} إلى ملف .env ثم أعد تشغيل الـAPI."
         )
+    if model.startswith("openai/") and not os.getenv("OPENAI_API_KEY", "").strip():
+        raise LLMConfigurationError(
+            "أضف OPENAI_API_KEY إلى ملف .env المحلي لتفعيل خدمة الذكاء الاصطناعي."
+        )
     return model
 
 def embed(texts: list[str]) -> list[list[float]]:

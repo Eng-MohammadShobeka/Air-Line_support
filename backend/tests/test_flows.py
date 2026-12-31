@@ -17,6 +17,20 @@ def test_missing_embedding_configuration_returns_cors_visible_error(client, auth
     assert "EMBED_MODEL" in response.json()["detail"]
     assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
 
+def test_missing_openai_key_returns_cors_visible_error(client, auth, monkeypatch):
+    monkeypatch.setattr(llm, "embed", real_embed)
+    monkeypatch.setenv("EMBED_MODEL", "openai/text-embedding-3-small")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    response = client.post(
+        "/conversations/ask",
+        headers={**auth("customer"), "Origin": "http://localhost:3000"},
+        json={"text": "ما وزن الأمتعة؟"},
+    )
+
+    assert response.status_code == 503
+    assert "OPENAI_API_KEY" in response.json()["detail"]
+    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+
 def test_health(client):
     response = client.get("/health")
     assert response.status_code == 200
