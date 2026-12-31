@@ -8,6 +8,7 @@ from .. import schemas as s
 from ..core.db import get_db
 from ..core.security import anyone, rate_limit
 from ..models import Conversation, Message
+from ..services.llm import LLMConfigurationError
 from ..services.rag import answer
 from ..services.tickets import classify, least_loaded
 
@@ -29,7 +30,10 @@ def ask(body: s.AskIn, u=Depends(rate_limit), db=Depends(get_db)):
     else:
         conv = Conversation(user_id=u["sub"])
         db.add(conv); db.flush()
-    r = answer(db, body.text, u["role"])
+    try:
+        r = answer(db, body.text, u["role"])
+    except LLMConfigurationError as exc:
+        raise HTTPException(503, str(exc)) from exc
     escalate = not r["found"] and u["role"] == "customer"
     if not r["found"]:
         r["text"] = "لا أملك إجابة موثوقة." + (" تم تحويل سؤالك إلى موظف." if escalate else "")

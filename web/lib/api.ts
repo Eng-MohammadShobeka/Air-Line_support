@@ -8,12 +8,20 @@ export type Session = { user: string; role: Role; token: string };
 export const session = (): Session | null => JSON.parse(localStorage.getItem("session") || "null");
 export const logout = () => { localStorage.removeItem("session"); location.href = "/"; };
 
+async function request(url: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch {
+    throw new Error("تعذّر الاتصال بالخادم. تحقق من تشغيل الـAPI ثم أعد المحاولة.");
+  }
+}
+
 async function responseError(res: Response, fallback: string): Promise<Error> {
   const raw = await res.text();
   if (raw) {
     try {
       const body: { detail?: unknown; message?: unknown } = JSON.parse(raw);
-      if (res.status < 500 && typeof body.detail === "string") return new Error(body.detail);
+      if ((res.status < 500 || res.status === 503) && typeof body.detail === "string") return new Error(body.detail);
       if (Array.isArray(body.detail)) {
         const messages = body.detail
           .map(item => item && typeof item === "object" && "msg" in item ? item.msg : null)
@@ -29,7 +37,7 @@ async function responseError(res: Response, fallback: string): Promise<Error> {
 }
 
 export async function login(user: string, password: string, register = false): Promise<Role> {
-  const call = (path: string) => fetch(BASE + path, { method: "POST", headers: { "Content-Type": "application/json" },
+  const call = (path: string) => request(BASE + path, { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ username: user, password }) });
   if (register) {
     const registration = await call("/auth/register");
@@ -43,15 +51,20 @@ export async function login(user: string, password: string, register = false): P
 }
 
 export async function api(path: string, init: RequestInit = {}) {
-  const headers: Record<string, string> = { Authorization: `Bearer ${session()?.token}` };
-  if (typeof init.body === "string") headers["Content-Type"] = "application/json";
-  const res = await fetch(BASE + path, { ...init, headers });
+  const headers = new Headers(init.headers);
+  const token = session()?.token;
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (typeof init.body === "string" && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  const res = await request(BASE + path, { ...init, headers });
   if (res.status === 401) logout();
   if (!res.ok) throw await responseError(res, "تعذر تنفيذ الطلب");
   return res.json();
 }
 export async function download(path: string, name: string) {
-  const res = await fetch(BASE + path, { headers: { Authorization: `Bearer ${session()?.token}` } });
+  const headers = new Headers();
+  const token = session()?.token;
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const res = await request(BASE + path, { headers });
   if (res.status === 401) logout();
   if (!res.ok) throw await responseError(res, "تعذر تنزيل المرفق");
   const a = document.createElement("a");

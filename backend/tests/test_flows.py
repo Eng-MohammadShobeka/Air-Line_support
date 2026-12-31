@@ -1,5 +1,22 @@
 from datetime import date, timedelta
 
+from app.services import llm
+
+real_embed = llm.embed
+
+def test_missing_embedding_configuration_returns_cors_visible_error(client, auth, monkeypatch):
+    monkeypatch.setattr(llm, "embed", real_embed)
+    monkeypatch.delenv("EMBED_MODEL", raising=False)
+    response = client.post(
+        "/conversations/ask",
+        headers={**auth("customer"), "Origin": "http://localhost:3000"},
+        json={"text": "ما وزن الأمتعة؟"},
+    )
+
+    assert response.status_code == 503
+    assert "EMBED_MODEL" in response.json()["detail"]
+    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+
 def test_health(client):
     response = client.get("/health")
     assert response.status_code == 200
