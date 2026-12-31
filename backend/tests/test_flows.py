@@ -1,5 +1,7 @@
 from datetime import date, timedelta
 
+import httpx
+
 from app.services import llm
 
 real_embed = llm.embed
@@ -29,6 +31,34 @@ def test_missing_openai_key_returns_cors_visible_error(client, auth, monkeypatch
 
     assert response.status_code == 503
     assert "OPENAI_API_KEY" in response.json()["detail"]
+    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+
+def test_unsupported_openai_region_returns_actionable_error(client, auth, monkeypatch):
+    monkeypatch.setattr(llm, "embed", real_embed)
+    monkeypatch.setenv("EMBED_MODEL", "openai/text-embedding-3-small")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+
+    def reject_region(**kwargs):
+        response = httpx.Response(
+            403,
+            request=httpx.Request("POST", "https://api.openai.com/v1/embeddings"),
+        )
+        raise llm.litellm.exceptions.PermissionDeniedError(
+            message="Error code: 403 - Country, region, or territory not supported",
+            llm_provider="openai",
+            model="openai/text-embedding-3-small",
+            response=response,
+        )
+
+    monkeypatch.setattr(llm.litellm, "embedding", reject_region)
+    response = client.post(
+        "/conversations/ask",
+        headers={**auth("customer"), "Origin": "http://localhost:3000"},
+        json={"text": "ما وزن الأمتعة؟"},
+    )
+
+    assert response.status_code == 503
+    assert "غير متاحة من بلدك أو منطقتك" in response.json()["detail"]
     assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
 
 def test_health(client):
