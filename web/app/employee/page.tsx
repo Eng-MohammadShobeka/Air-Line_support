@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import Attachment from "../../components/Attachment";
-import { post, session, useData } from "../../lib/api";
+import { api, post, session, useData } from "../../lib/api";
 
 function Ticket({ id, done }: { id: number; done: () => void }) {
   const { data, error } = useData<{ id: number; sender: string; text: string; attachment: string | null }[]>(`/conversations/${id}/messages`, [], 5000);
@@ -12,6 +12,27 @@ function Ticket({ id, done }: { id: number; done: () => void }) {
   const [note, setNote] = useState("");
   const canned = useData<{ id: number; answer: string; status: string; visibility: string }[]>("/answers", []).data
     .filter(a => a.status === "published" && a.visibility === "public").slice(0, 5);
+
+  useEffect(() => {
+    let active = true;
+    api(`/tickets/${id}/draft`)
+      .then(saved => { if (active && saved.draft) { setSummary(saved.summary); setReply(saved.draft); } })
+      .catch(e => { if (active) setNote((e as Error).message); });
+    return () => { active = false; };
+  }, [id]);
+
+  const saveDraft = async () => {
+    setBusy(true);
+    setNote("");
+    try {
+      await api(`/tickets/${id}/draft`, { method: "PUT", body: JSON.stringify({ text: reply }) });
+      setNote("تم حفظ المسودة");
+    } catch (e) {
+      setNote((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const draft = async () => {
     setBusy(true);
@@ -66,6 +87,8 @@ function Ticket({ id, done }: { id: number; done: () => void }) {
         placeholder="اكتب رداً واضحاً ومفيداً…" />
     </label>
     <div className="inline-actions">
+      <button type="button" className="button-secondary" disabled={busy || reply.trim().length < 2}
+        onClick={saveDraft}>حفظ المسودة</button>
       <button disabled={busy || reply.trim().length < 2} onClick={send}>{busy ? "جارٍ الإرسال…" : "أرسل الرد"}</button>
     </div>
   </div>;

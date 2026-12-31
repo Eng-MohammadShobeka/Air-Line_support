@@ -1,8 +1,9 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { login } from "../lib/api";
+import { useEffect, useState } from "react";
+import { API_BASE, login } from "../lib/api";
 import BrandMark from "../components/BrandMark";
+import { Button } from "../components/ui/button";
 
 export default function Home() {
   const router = useRouter();
@@ -10,6 +11,20 @@ export default function Home() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [ssoLoading, setSsoLoading] = useState(false);
+
+  useEffect(() => {
+    const fragment = location.hash.replace(/^#sso&/, "");
+    if (!fragment) return;
+    const values = new URLSearchParams(fragment);
+    const token = values.get("token");
+    const role = values.get("role");
+    const username = values.get("user");
+    if (!token || !username || !["admin", "employee", "customer"].includes(role ?? "")) return;
+    localStorage.setItem("session", JSON.stringify({ token, role, user: username }));
+    history.replaceState(null, "", "/");
+    router.replace(`/${role}`);
+  }, [router]);
 
   const enter = async (register: boolean) => {
     if (busy) return;
@@ -53,11 +68,15 @@ export default function Home() {
             autoComplete="current-password" minLength={8} required />
         </label>
         <div className="auth-actions">
-          <button type="submit" disabled={busy}>{busy ? "جارٍ الدخول…" : "دخول"}</button>
-          <button type="button" className="button-secondary" disabled={busy} onClick={() => void enter(true)}>
+          <Button type="submit" disabled={busy}>{busy ? "جارٍ الدخول…" : "دخول"}</Button>
+          <Button type="button" variant="outline" className="button-secondary" disabled={busy} onClick={() => void enter(true)}>
             حساب مسافر جديد
-          </button>
+          </Button>
         </div>
+        {process.env.NEXT_PUBLIC_SSO_ENABLED === "true" && <a className="button-link"
+          href={`${API_BASE}/auth/sso`} onClick={() => setSsoLoading(true)}>
+          {ssoLoading ? "جارٍ الاتصال…" : "الدخول الموحد"}
+        </a>}
         <p className="auth-message" role="alert">{error}</p>
       </form>
       <div className="auth-footnote">مساندة واضحة في كل مرحلة من رحلتك.</div>

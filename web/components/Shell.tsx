@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { logout, session, Session, useData } from "../lib/api";
+import { API_BASE, logout, session, Session, useData } from "../lib/api";
 import BrandMark from "./BrandMark";
 
 const LINKS = {
@@ -52,11 +52,47 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 }
 
 function Notices() {
-  const { data, error } = useData<{ text: string; href: string }[]>("/notifications", [], 15000);
+  const { data, error, reload } = useData<{ text: string; href: string }[]>("/notifications", [], 15000);
+  const [liveError, setLiveError] = useState("");
+  useEffect(() => {
+    const token = session()?.token;
+    if (!token) return;
+    const controller = new AbortController();
+    const stream = async () => {
+      try {
+        const response = await fetch(`${API_BASE}/events`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error(`Live updates unavailable (${response.status})`);
+        if (!response.body) throw new Error("Live updates are not supported by this browser.");
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        while (true) {
+          const { value, done } = await reader.read();
+          buffer += decoder.decode(value, { stream: !done });
+          const frames = buffer.split("\n\n");
+          buffer = frames.pop() ?? "";
+          for (const frame of frames) {
+            if (frame.split("\n").some(line => line.startsWith("data: "))) {
+              setLiveError("");
+              reload();
+            }
+          }
+          if (done) break;
+        }
+      } catch (e) {
+        if (!controller.signal.aborted) setLiveError((e as Error).message);
+      }
+    };
+    void stream();
+    return () => controller.abort();
+  }, [reload]);
   return <details>
     <summary>الإشعارات · {data.length}</summary>
     <div className="notice-popover">
-      {error && <p className="notice-error" role="status">{error}</p>}
+      {(error || liveError) && <p className="notice-error" role="status">{error || liveError}</p>}
       {!data.length && !error && <p>لا توجد إشعارات جديدة.</p>}
       {data.map(n => <p key={n.href} className="card"><Link href={n.href}>{n.text}</Link></p>)}
     </div>

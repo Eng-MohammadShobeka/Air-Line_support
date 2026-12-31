@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import Attachment from "./Attachment";
-import { api, post, useData } from "../lib/api";
+import { API_BASE, api, post, session, useData } from "../lib/api";
 
 type Msg = { id: number; sender: string; text: string; rating: number | null; attachment: string | null };
 
@@ -28,6 +28,16 @@ export default function Chat({ initial = null }: { initial?: number | null }) {
     api(`/conversations/${cid}/messages`).then(setMsgs).catch(e => setNote(e.message));
   }, [cid]);
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, [load]);
+  useEffect(() => {
+    const token = session()?.token;
+    if (!token) return;
+    const wsUrl = API_BASE.replace(/^http:/, "ws:").replace(/^https:/, "wss:") + "/ws";
+    const socket = new WebSocket(wsUrl);
+    socket.onopen = () => socket.send(JSON.stringify({ token }));
+    socket.onmessage = () => load();
+    socket.onerror = () => setNote("الاتصال المباشر غير متاح؛ يستمر تحديث المحادثة دورياً.");
+    return () => socket.close();
+  }, [load]);
 
   async function send(q: string, alsoSuggest = false) {
     if (q.trim().length < 2 || busy) return;

@@ -11,3 +11,5 @@ redis
 litellm
 pypdf
 python-docx
+boto3
+prometheus-client

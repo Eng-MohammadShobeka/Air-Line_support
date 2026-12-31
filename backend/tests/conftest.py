@@ -24,6 +24,8 @@ from app.core.db import engine
 from app.main import app
 from app.models import Base
 from app.services import ingest, llm
+from app.services import realtime
+from app.api import chat, support
 
 @pytest.fixture(scope="session", autouse=True)
 def schema():
@@ -34,6 +36,9 @@ def clean(monkeypatch):
     # نموذج وهمي: كل النصوص لها نفس المتجه
     monkeypatch.setattr(llm, "embed", lambda texts: [[1.0] + [0.0] * 1535 for _ in texts])
     monkeypatch.setattr(llm, "complete", lambda system, user: "الإجابة [1]")
+    monkeypatch.setattr(realtime, "publish", lambda recipient, event: None)
+    monkeypatch.setattr(chat, "publish", lambda recipient, event: None)
+    monkeypatch.setattr(support, "publish", lambda recipient, event: None)
     security._hits.clear()
     with engine.begin() as c:
         table_names = ", ".join(sorted(Base.metadata.tables))

@@ -1,11 +1,12 @@
 import re
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from .. import schemas as s
 from ..core.db import get_db
 from ..core.security import admin, anyone, rate_limit, staff
 from ..services.tickets import draft_reply
-from ..models import Conversation, Document, DocumentRead, Message, Suggestion
+from ..models import Conversation, Document, DocumentRead, Message, ReplyDraft, Suggestion
+from ..services.realtime import publish
 
 router = APIRouter()
 
@@ -52,7 +53,11 @@ def reply(cid: int, body: s.TextIn, u=Depends(staff), db=Depends(get_db)):
     if not c or c.status != "escalated":
         raise HTTPException(404)
     db.add(Message(conversation_id=cid, sender="employee", text=body.text))
-    c.status = "closed"; db.commit()
+    c.status = "closed"
+    db.execute(delete(ReplyDraft).where(ReplyDraft.conversation_id == cid))
+    publish(f"user:{c.user_id}", {"type": "conversation.updated", "conversation_id": cid})
+    publish("staff", {"type": "ticket.closed", "conversation_id": cid})
+    db.commit()
     return {"ok": True}
 
 @router.post("/tickets/{cid}/draft")
@@ -60,7 +65,35 @@ def draft(cid: int, u=Depends(staff), db=Depends(get_db)):
     c = db.get(Conversation, cid)
     if not c or c.status != "escalated":
         raise HTTPException(404)
-    return draft_reply(db, cid)
+    result = draft_reply(db, cid)
+    row = db.scalar(select(ReplyDraft).where(ReplyDraft.conversation_id == cid))
+    if row:
+        row.user_id, row.summary, row.text = u["sub"], result["summary"], result["draft"]
+    else:
+        db.add(ReplyDraft(conversation_id=cid, user_id=u["sub"], summary=result["summary"], text=result["draft"]))
+    db.commit()
+    return result
+
+@router.get("/tickets/{cid}/draft")
+def saved_draft(cid: int, u=Depends(staff), db=Depends(get_db)):
+    conv = db.get(Conversation, cid)
+    if not conv or conv.status != "escalated":
+        raise HTTPException(404)
+    row = db.scalar(select(ReplyDraft).where(ReplyDraft.conversation_id == cid))
+    return {"summary": row.summary, "draft": row.text} if row else {"summary": "", "draft": ""}
+
+@router.put("/tickets/{cid}/draft")
+def save_draft(cid: int, body: s.TextIn, u=Depends(staff), db=Depends(get_db)):
+    conv = db.get(Conversation, cid)
+    if not conv or conv.status != "escalated":
+        raise HTTPException(404)
+    row = db.scalar(select(ReplyDraft).where(ReplyDraft.conversation_id == cid))
+    if row:
+        row.user_id, row.text = u["sub"], body.text
+    else:
+        db.add(ReplyDraft(conversation_id=cid, user_id=u["sub"], text=body.text))
+    db.commit()
+    return {"ok": True}
 
 @router.get("/reports/summary")
 def summary(u=Depends(admin), db=Depends(get_db)):

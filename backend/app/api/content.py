@@ -11,6 +11,7 @@ from ..models import Answer, Audit, Document, Phrasing
 from ..services import llm, rag
 from ..services.content import publish_document
 from ..services.ingest import ingest
+from ..services import storage
 
 router = APIRouter(tags=["content"])
 
@@ -37,9 +38,9 @@ def upload(title: str, valid_from: date, file: UploadFile, visibility: s.Visibil
     if supersedes_id:
         found(db, Document, supersedes_id)
     path = Path(config.FILES_DIR) / f"{uuid.uuid4().hex}{ext}"
-    path.write_bytes(data)
+    storage.put(path.name, data)
     doc = Document(title=title, valid_from=valid_from, valid_to=valid_to, visibility=visibility,
-                   supersedes_id=supersedes_id, file_path=str(path))
+                   supersedes_id=supersedes_id, file_path=path.name)
     db.add(doc); db.flush()
     db.add(Audit(user_id=u["sub"], action="upload", target=f"document:{doc.id}"))
     db.commit()

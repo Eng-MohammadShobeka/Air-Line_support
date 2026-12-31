@@ -3,6 +3,8 @@ from datetime import date, timedelta
 import httpx
 
 from app.services import llm
+from app.core import config
+from urllib.parse import parse_qs, urlparse
 
 real_embed = llm.embed
 real_complete = llm.complete
@@ -95,6 +97,24 @@ def test_health(client):
     assert response.status_code == 200
     assert response.json() == {"ok": True}
 
+def test_metrics_endpoint(client):
+    response = client.get("/metrics")
+    assert response.status_code == 200
+    assert "python_info" in response.text
+
+def test_sso_login_uses_pkce_and_signed_state(client, monkeypatch):
+    monkeypatch.setattr(config, "KEYCLOAK_ISSUER", "http://localhost:8080/realms/airline")
+    response = client.get("/auth/sso", follow_redirects=False)
+    assert response.status_code == 307
+    query = parse_qs(urlparse(response.headers["location"]).query)
+    assert query["code_challenge_method"] == ["S256"]
+    assert query["state"] and query["nonce"] and response.cookies.get("oidc_state")
+    client.cookies.set("oidc_state", response.cookies["oidc_state"])
+    rejected = client.get("/auth/sso/callback", params={"code": "unused", "state": "forged"})
+    assert rejected.status_code == 400
+    reserved = client.post("/auth/register", json={"username": "oidc_reserved", "password": "secret-123"})
+    assert reserved.status_code == 422
+
 def upload(client, auth, visibility="public", start=None, **extra):
     r = client.post("/documents", headers=auth("admin"),
         params={"title": "الأمتعة", "valid_from": str(start or date.today()), "visibility": visibility, **extra},
@@ -153,7 +173,13 @@ def test_assign_draft_and_attachment(client, auth):
     h = auth("customer", "ali")
     cid = ask(client, h)["conversation_id"]
     assert client.get("/tickets", headers=emp).json()[0]["assigned_to"] == "employee"
-    assert client.post(f"/tickets/{cid}/draft", headers=emp).status_code == 200
+    generated = client.post(f"/tickets/{cid}/draft", headers=emp)
+    assert generated.status_code == 200
+    assert client.get(f"/tickets/{cid}/draft", headers=emp).json()["draft"] == generated.json()["draft"]
+    assert client.put(f"/tickets/{cid}/draft", headers=emp, json={"text": "رد محفوظ"}).status_code == 200
+    assert client.get(f"/tickets/{cid}/draft", headers=emp).json()["draft"] == "رد محفوظ"
+    assert client.post(f"/tickets/{cid}/reply", headers=emp, json={"text": "تم الحل"}).status_code == 200
+    assert client.get(f"/tickets/{cid}/draft", headers=emp).status_code == 404
     ok = client.post(f"/conversations/{cid}/attachments", headers=h, files={"file": ("a.png", b"\x89PNG123")})
     bad = client.post(f"/conversations/{cid}/attachments", headers=h, files={"file": ("a.png", b"<html>")})
     assert ok.status_code == 200 and bad.status_code == 422

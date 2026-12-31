@@ -1,12 +1,16 @@
+from io import BytesIO
+from pathlib import Path
+import tempfile
 from celery import Celery
 from docx import Document as Docx
 from pypdf import PdfReader
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
-from ..core.config import ENV, REDIS_URL
+from ..core.config import DOCLING_ENABLED, ENV, REDIS_URL
 from ..core.db import engine
 from ..models import Chunk, Document
 from . import llm
+from . import storage
 
 celery = Celery("ingest", broker=REDIS_URL)
 if ENV in {"dev", "development"}:
@@ -14,14 +18,28 @@ if ENV in {"dev", "development"}:
     celery.conf.task_eager_propagates = True
 
 def extract(path: str) -> str:
+    data = storage.read(path)
     if path.endswith(".pdf"):
-        return "\n".join(p.extract_text() or "" for p in PdfReader(path).pages)
+        text = "\n".join(p.extract_text() or "" for p in PdfReader(BytesIO(data)).pages)
+        if text.strip() or not DOCLING_ENABLED:
+            return text
+        return extract_with_docling(path, data)
     if path.endswith(".docx"):
-        d = Docx(path)
+        d = Docx(BytesIO(data))
         cells = [" | ".join(c.text for c in r.cells) for t in d.tables for r in t.rows]
         return "\n".join([p.text for p in d.paragraphs] + cells)
-    with open(path, encoding="utf-8") as f:
-        return f.read()
+    return data.decode("utf-8")
+
+
+def extract_with_docling(filename: str, data: bytes) -> str:
+    try:
+        from docling.document_converter import DocumentConverter
+    except ImportError as exc:
+        raise RuntimeError("Scanned PDF requires Docling; install backend/requirements-ocr.txt.") from exc
+    with tempfile.TemporaryDirectory() as directory:
+        source = Path(directory) / Path(filename).name
+        source.write_bytes(data)
+        return DocumentConverter().convert(str(source)).document.export_to_markdown()
 
 def split(text: str, size: int = 1200) -> list[str]:
     chunks, cur = [], ""

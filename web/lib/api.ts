@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 
-const BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 export type Role = "admin" | "employee" | "customer";
 export type Session = { user: string; role: Role; token: string };
 
@@ -37,7 +37,7 @@ async function responseError(res: Response, fallback: string): Promise<Error> {
 }
 
 export async function login(user: string, password: string, register = false): Promise<Role> {
-  const call = (path: string) => request(BASE + path, { method: "POST", headers: { "Content-Type": "application/json" },
+  const call = (path: string) => request(API_BASE + path, { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ username: user, password }) });
   if (register) {
     const registration = await call("/auth/register");
@@ -55,7 +55,7 @@ export async function api(path: string, init: RequestInit = {}) {
   const token = session()?.token;
   if (token) headers.set("Authorization", `Bearer ${token}`);
   if (typeof init.body === "string" && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-  const res = await request(BASE + path, { ...init, headers });
+  const res = await request(API_BASE + path, { ...init, headers });
   if (res.status === 401) logout();
   if (!res.ok) throw await responseError(res, "تعذر تنفيذ الطلب");
   return res.json();
@@ -64,7 +64,7 @@ export async function download(path: string, name: string) {
   const headers = new Headers();
   const token = session()?.token;
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  const res = await request(BASE + path, { headers });
+  const res = await request(API_BASE + path, { headers });
   if (res.status === 401) logout();
   if (!res.ok) throw await responseError(res, "تعذر تنزيل المرفق");
   const a = document.createElement("a");

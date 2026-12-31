@@ -1,7 +1,7 @@
 import uuid
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from ..core import config
 from sqlalchemy import select
 from .. import schemas as s
@@ -11,6 +11,8 @@ from ..models import Conversation, Message
 from ..services.llm import LLMConfigurationError
 from ..services.rag import answer
 from ..services.tickets import classify, least_loaded
+from ..services import storage
+from ..services.realtime import publish
 
 router = APIRouter(prefix="/conversations", tags=["chat"])
 
@@ -43,6 +45,9 @@ def ask(body: s.AskIn, u=Depends(rate_limit), db=Depends(get_db)):
         conv.assigned_to = conv.assigned_to or least_loaded(db)
     db.add(Message(conversation_id=conv.id, sender="user", text=body.text, answered=r["found"]))
     db.add(Message(conversation_id=conv.id, sender="bot", text=r["text"], sources=r["sources"]))
+    publish(f"user:{u['sub']}", {"type": "conversation.updated", "conversation_id": conv.id})
+    if escalate:
+        publish("staff", {"type": "ticket.created", "conversation_id": conv.id})
     db.commit()
     return {"conversation_id": conv.id, **r}
 
@@ -77,7 +82,7 @@ def attach(cid: int, file: UploadFile, u=Depends(rate_limit), db=Depends(get_db)
     if ext not in MAGIC or not data.startswith(MAGIC[ext]) or len(data) > config.MAX_UPLOAD:
         raise HTTPException(422, "يسمح بصور PNG وJPG وملفات PDF حتى 10MB")
     name = f"{uuid.uuid4().hex}{ext}"
-    (Path(config.FILES_DIR) / name).write_bytes(data)
+    storage.put(name, data)
     db.add(Message(conversation_id=cid, sender="user", text="مرفق", attachment=name))
     db.commit()
     return {"ok": True}
@@ -88,4 +93,8 @@ def download(mid: int, u=Depends(anyone), db=Depends(get_db)):
     if not m or not m.attachment:
         raise HTTPException(404)
     readable(db, m.conversation_id, u)
-    return FileResponse(Path(config.FILES_DIR) / m.attachment, filename=m.attachment)
+    return Response(
+        storage.read(m.attachment),
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="{m.attachment}"'},
+    )

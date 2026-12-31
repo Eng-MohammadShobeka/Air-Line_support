@@ -13,6 +13,18 @@ APPROVED_MIN = float(os.getenv("APPROVED_MIN", "0.88"))
 SOURCE_MIN = float(os.getenv("SOURCE_MIN", "0.45"))
 MAX_UPLOAD = 10 * 1024 * 1024
 ASK_PER_MINUTE = 20
+STORAGE_BACKEND = os.getenv("STORAGE_BACKEND", "local").lower()
+if STORAGE_BACKEND not in {"local", "s3"}:
+    raise RuntimeError("STORAGE_BACKEND must be either 'local' or 's3'.")
+S3_ENDPOINT_URL = os.getenv("S3_ENDPOINT_URL", "")
+S3_ACCESS_KEY = os.getenv("S3_ACCESS_KEY", "")
+S3_SECRET_KEY = os.getenv("S3_SECRET_KEY", "")
+S3_BUCKET = os.getenv("S3_BUCKET", "airline-support")
+DOCLING_ENABLED = os.getenv("DOCLING_ENABLED", "false").lower() == "true"
+KEYCLOAK_ISSUER = os.getenv("KEYCLOAK_ISSUER", "").rstrip("/")
+KEYCLOAK_INTERNAL_URL = os.getenv("KEYCLOAK_INTERNAL_URL", "").rstrip("/")
+KEYCLOAK_CLIENT_ID = os.getenv("KEYCLOAK_CLIENT_ID", "airline-support")
+KEYCLOAK_REDIRECT_URI = os.getenv("KEYCLOAK_REDIRECT_URI", "http://localhost:8000/auth/sso/callback")
 WEB_ORIGIN = os.getenv("WEB_ORIGIN", "http://localhost:3000").rstrip("/")
 WEB_ORIGINS = [WEB_ORIGIN]
 if ENV in {"dev", "development"}:

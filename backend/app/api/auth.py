@@ -1,7 +1,18 @@
+import base64
+import hashlib
+import hmac
+import json
+import secrets
 import time
-from fastapi import APIRouter, Depends, HTTPException
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+import jwt
+from fastapi import APIRouter, Depends, HTTPException, Request as APIRequest
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from ..core import config
 from ..core.db import get_db
 from ..core.security import ROLES, admin, anyone, check_password, hash_password, make_token
 from ..models import Audit, User
@@ -17,6 +28,8 @@ class NewUser(Credentials):
     role: str
 
 def create(db, body, role):
+    if body.username.startswith("oidc_"):
+        raise HTTPException(422, "اسم المستخدم محجوز لتسجيل الدخول الموحد")
     if db.scalar(select(User).where(User.username == body.username)):
         raise HTTPException(409, "اسم المستخدم مستعمل")
     db.add(User(username=body.username, password_hash=hash_password(body.password), role=role))
@@ -84,3 +97,98 @@ def change_password(body: Change, u=Depends(anyone), db=Depends(get_db)):
     row.password_hash = hash_password(body.password)
     db.commit()
     return {"ok": True}
+
+
+def _b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).decode().rstrip("=")
+
+
+def _state_cookie(payload: dict) -> str:
+    body = _b64(json.dumps(payload, separators=(",", ":")).encode())
+    signature = hmac.new(config.JWT_SECRET.encode(), body.encode(), hashlib.sha256).digest()
+    return f"{body}.{_b64(signature)}"
+
+
+def _read_state(value: str | None) -> dict:
+    try:
+        body, signature = value.split(".", 1)
+        expected = _b64(hmac.new(config.JWT_SECRET.encode(), body.encode(), hashlib.sha256).digest())
+        if not hmac.compare_digest(signature, expected):
+            raise ValueError("Invalid signature")
+        payload = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+        if payload["exp"] < time.time():
+            raise ValueError("Expired state")
+        return payload
+    except (AttributeError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise HTTPException(400, "انتهت صلاحية تسجيل الدخول الموحد؛ أعد المحاولة.") from exc
+
+
+@router.get("/auth/sso")
+def sso_login():
+    if not config.KEYCLOAK_ISSUER:
+        raise HTTPException(503, "تسجيل الدخول الموحد غير مهيأ.")
+    state, nonce, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(32), secrets.token_urlsafe(48)
+    challenge = _b64(hashlib.sha256(verifier.encode()).digest())
+    authorization = config.KEYCLOAK_ISSUER + "/protocol/openid-connect/auth"
+    query = urlencode({
+        "client_id": config.KEYCLOAK_CLIENT_ID,
+        "redirect_uri": config.KEYCLOAK_REDIRECT_URI,
+        "response_type": "code",
+        "scope": "openid profile",
+        "state": state,
+        "nonce": nonce,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+    })
+    response = RedirectResponse(f"{authorization}?{query}")
+    response.set_cookie(
+        "oidc_state", _state_cookie({"state": state, "nonce": nonce, "verifier": verifier, "exp": time.time() + 600}),
+        max_age=600, httponly=True, secure=config.ENV not in {"dev", "development"}, samesite="lax",
+    )
+    return response
+
+
+@router.get("/auth/sso/callback")
+def sso_callback(request: APIRequest, code: str, state: str, db=Depends(get_db)):
+    saved = _read_state(request.cookies.get("oidc_state"))
+    if not hmac.compare_digest(state, saved["state"]):
+        raise HTTPException(400, "تعذر التحقق من طلب تسجيل الدخول.")
+    internal = config.KEYCLOAK_INTERNAL_URL or config.KEYCLOAK_ISSUER
+    token_url = internal + "/protocol/openid-connect/token"
+    body = urlencode({
+        "grant_type": "authorization_code",
+        "client_id": config.KEYCLOAK_CLIENT_ID,
+        "code": code,
+        "redirect_uri": config.KEYCLOAK_REDIRECT_URI,
+        "code_verifier": saved["verifier"],
+    }).encode()
+    try:
+        with urlopen(Request(token_url, data=body, headers={"Content-Type": "application/x-www-form-urlencoded"}), timeout=10) as result:
+            tokens = json.loads(result.read())
+    except (HTTPError, URLError, TimeoutError) as exc:
+        raise HTTPException(503, "تعذر الاتصال بخدمة تسجيل الدخول الموحد.") from exc
+    id_token = tokens.get("id_token")
+    if not isinstance(id_token, str):
+        raise HTTPException(401, "لم تُرجع خدمة تسجيل الدخول رمز هوية صالحاً.")
+    try:
+        keys_url = internal + "/protocol/openid-connect/certs"
+        signing_key = jwt.PyJWKClient(keys_url).get_signing_key_from_jwt(id_token)
+        claims = jwt.decode(id_token, signing_key.key, algorithms=["RS256"],
+                            audience=config.KEYCLOAK_CLIENT_ID, issuer=config.KEYCLOAK_ISSUER,
+                            options={"require": ["exp", "iss", "aud", "sub", "nonce"]})
+        if not hmac.compare_digest(claims["nonce"], saved["nonce"]):
+            raise jwt.InvalidTokenError("OIDC nonce mismatch")
+    except (jwt.PyJWTError, URLError, TimeoutError) as exc:
+        raise HTTPException(401, "تعذر التحقق من رمز تسجيل الدخول.") from exc
+    username = f"oidc_{hashlib.sha256(claims['sub'].encode()).hexdigest()[:40]}"
+    user = db.scalar(select(User).where(User.username == username))
+    if not user:
+        user = User(username=username, password_hash=hash_password(secrets.token_urlsafe(48)), role="customer")
+        db.add(user)
+        db.commit()
+    if not user.active:
+        raise HTTPException(403, "الحساب غير مفعل.")
+    fragment = urlencode({"token": make_token(user.username, user.role), "role": user.role, "user": user.username})
+    response = RedirectResponse(f"{config.WEB_ORIGIN}/#sso&{fragment}")
+    response.delete_cookie("oidc_state")
+    return response

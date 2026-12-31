@@ -1,11 +1,28 @@
-# منصة خدمة عملاء الطيران (هيكل أولي)
+# منصة خدمة عملاء الطيران
 
 ## التشغيل
-    cp .env.example .env
+    Copy-Item .env.example .env
     # غيّر JWT_SECRET إلى قيمة عشوائية خاصة بك
     docker compose up --build
 - الواجهة: http://localhost:3000
 - توثيق API: http://localhost:8000/docs
+- مراقبة Prometheus: http://localhost:9090
+- تخزين MinIO المحلي: http://localhost:9001
+
+التخزين الافتراضي محلي. لاستخدام MinIO، اضبط `STORAGE_BACKEND=s3` في `.env`؛
+بيانات الاعتماد الافتراضية في Compose للتطوير المحلي فقط. غيّرها قبل أي نشر.
+
+## تسجيل الدخول الموحد وOTP
+تسجيل الدخول المحلي يبقى متاحاً. لتفعيل Keycloak محلياً:
+1. عيّن `KEYCLOAK_ISSUER=http://localhost:8080/realms/airline` في `.env`.
+2. غيّر `KEYCLOAK_ADMIN_PASSWORD` إلى كلمة مرور محلية خاصة.
+3. أعد البناء والتشغيل باستخدام `docker compose --profile sso up --build`.
+4. المستخدمون الجدد يُسجّلون كمسافرين ويُطلب منهم ضبط TOTP في أول دخول.
+
+## OCR للمستندات المصورة
+اضبط `DOCLING_ENABLED=true` ثم أعد بناء الحاويات. يبني Docker الصورة مع
+`backend/requirements-ocr.txt` ويستخدم Docling عند عدم وجود نص قابل للاستخراج من PDF.
+قد يستغرق البناء الأول وقتاً أطول بسبب نماذج OCR.
 
 ## الذكاء الاصطناعي المحلي على Windows
 1. ثبّت Ollama وشغّله.
@@ -19,7 +36,7 @@
 عند تشغيل الـAPI داخل Docker على Windows، استخدم `http://host.docker.internal:11434` بدل `localhost` في `OLLAMA_BASE_URL`.
 
 ## البنية
-    backend/app/api/          المسارات (HTTP فقط)
+    backend/app/api/          مسارات HTTP وSSE وWebSocket
     backend/app/services/     منطق العمل: rag, content, ingest, llm
     backend/app/repositories.py  استعلامات البحث وتصفية الصلاحيات
     backend/app/core/         الإعدادات، قاعدة البيانات، الأمان
@@ -30,8 +47,10 @@
 تعديل قاعدة البيانات: غيّر models.py ثم `alembic revision --autogenerate -m "..."` وراجع الملف الناتج.
 الاختبارات تمسح بيانات قاعدة app_test فقط: لا توجهها إلى قاعدة حقيقية.
 
-## المؤجل
-Keycloak (SSO وOTP)، مجموعة تقييم الدقة، Tailwind/shadcn، MinIO، SSE وWebSocket،
-OCR وDocling، Reranking، كشف التعارض، مسودات الرد، المراقبة.
+مسودات الموظفين تُحفظ بين الجلسات. البحث يمزج الترتيب الدلالي والكلمات المفتاحية
+(RRF)، مع فحص تداخل التعاميم، وسجل تقييم CSV في `backend/evaluate.py`.
+شغّل التقييم بـ `python evaluate.py cases.csv --minimum-accuracy 0.8` من مجلد `backend`.
+الواجهة تحتفظ بأنماطها الحالية وتوفر إعداد Tailwind ومكوّن Button متوافقاً مع shadcn/ui
+للتطوير التدريجي دون تغيير تصميم الصفحات الحالية.
 
 أول أدمن: `docker compose exec api python -m app.create_admin admin`
