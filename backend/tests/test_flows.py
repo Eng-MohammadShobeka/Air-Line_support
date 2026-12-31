@@ -5,6 +5,8 @@ import httpx
 from app.services import llm
 from app.core import config
 from urllib.parse import parse_qs, urlparse
+from botocore.exceptions import ClientError
+from pathlib import Path
 
 real_embed = llm.embed
 real_complete = llm.complete
@@ -114,6 +116,34 @@ def test_sso_login_uses_pkce_and_signed_state(client, monkeypatch):
     assert rejected.status_code == 400
     reserved = client.post("/auth/register", json={"username": "oidc_reserved", "password": "secret-123"})
     assert reserved.status_code == 422
+
+def test_storage_migration_verifies_minio_and_keeps_local_copy(client, auth, monkeypatch):
+    from app import migrate_storage
+    from app.core import config
+    from app.core.db import engine
+    from app.models import Document
+    from sqlalchemy.orm import Session
+
+    doc_id = upload(client, auth)
+    with Session(engine) as db:
+        original_path = db.get(Document, doc_id).file_path
+    local_file = Path(config.FILES_DIR) / original_path
+    original = local_file.read_bytes()
+    remote = {}
+
+    def read(key):
+        if key not in remote:
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+        return remote[key]
+
+    monkeypatch.setattr(config, "STORAGE_BACKEND", "s3")
+    monkeypatch.setattr(migrate_storage.storage, "read", read)
+    monkeypatch.setattr(migrate_storage.storage, "put", lambda key, data: remote.update({key: data}))
+    with Session(engine) as db:
+        assert migrate_storage.migrate(db) == (1, 0)
+        assert db.get(Document, doc_id).file_path == original_path
+    assert remote[original_path] == original
+    assert local_file.read_bytes() == original
 
 def upload(client, auth, visibility="public", start=None, **extra):
     r = client.post("/documents", headers=auth("admin"),

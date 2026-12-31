@@ -2,7 +2,7 @@ x-backend: &backend
   build:
     context: ./backend
     args:
-      INSTALL_OCR: ${DOCLING_ENABLED:-false}
+      INSTALL_OCR: ${DOCLING_ENABLED:-true}
   env_file: .env
   environment:
     DATABASE_URL: postgresql+psycopg://app:app@db:5432/app
@@ -11,6 +11,12 @@ x-backend: &backend
     S3_ACCESS_KEY: ${S3_ACCESS_KEY:-airline-support}
     S3_SECRET_KEY: ${S3_SECRET_KEY:-local-storage-password-change-me}
     S3_BUCKET: ${S3_BUCKET:-airline-support}
+    STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
+    DOCLING_ENABLED: ${DOCLING_ENABLED:-true}
+    KEYCLOAK_ISSUER: ${KEYCLOAK_ISSUER:-http://localhost:8080/realms/airline}
+    KEYCLOAK_INTERNAL_URL: ${KEYCLOAK_INTERNAL_URL:-http://keycloak:8080/realms/airline}
+    KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-airline-support}
+    KEYCLOAK_REDIRECT_URI: ${KEYCLOAK_REDIRECT_URI:-http://localhost:8000/auth/sso/callback}
   volumes: ["files:/data"]
   depends_on:
     db: {condition: service_healthy}
@@ -55,7 +61,6 @@ services:
       api: {condition: service_healthy}
   keycloak:
     image: quay.io/keycloak/keycloak:26.3
-    profiles: ["sso"]
     command: start-dev --import-realm
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
@@ -65,7 +70,7 @@ services:
   api:
     <<: *backend
     ports: ["127.0.0.1:8000:8000"]
-    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    command: sh -c "alembic upgrade head && python -m app.migrate_storage && uvicorn app.main:app --host 0.0.0.0 --port 8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).read()"]
       interval: 5s
@@ -80,7 +85,7 @@ services:
       context: ./web
       args:
         NEXT_PUBLIC_API_URL: http://localhost:8000
-        NEXT_PUBLIC_SSO_ENABLED: ${KEYCLOAK_ISSUER:+true}
+        NEXT_PUBLIC_SSO_ENABLED: ${NEXT_PUBLIC_SSO_ENABLED:-true}
     ports: ["127.0.0.1:3000:3000"]
     depends_on:
       api: {condition: service_healthy}
