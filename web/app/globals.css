@@ -220,15 +220,12 @@ nav {
 }
 
 .brand-mark {
-  display: grid;
+  display: block;
+  flex: 0 0 auto;
   width: 42px;
   height: 42px;
-  place-items: center;
-  border: 1px solid rgba(255, 255, 255, .2);
   border-radius: 14px;
-  color: #10243b;
-  background: linear-gradient(140deg, #72dfd1, #b8f1e7);
-  font-size: 1.25rem;
+  box-shadow: 0 4px 13px rgba(0, 0, 0, .18);
 }
 
 .primary-nav {
@@ -1122,15 +1119,12 @@ a.record-title:hover {
 }
 
 .auth-card-mark {
-  display: grid;
+  display: block;
   width: 52px;
   height: 52px;
-  place-items: center;
   margin-bottom: 18px;
   border-radius: 17px;
-  color: #0a6b60;
-  background: #e1f6f1;
-  font-size: 1.35rem;
+  box-shadow: 0 6px 16px rgba(16, 27, 53, .16);
 }
 
 .auth-card h2 {

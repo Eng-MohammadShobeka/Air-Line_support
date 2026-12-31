@@ -2,6 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { login } from "../lib/api";
+import BrandMark from "../components/BrandMark";
 
 export default function Home() {
   const router = useRouter();
@@ -38,7 +39,7 @@ export default function Home() {
     </section>
 
     <section className="auth-card" aria-labelledby="auth-title">
-      <span className="auth-card-mark" aria-hidden="true">✦</span>
+      <BrandMark className="auth-card-mark" />
       <h2 id="auth-title">أهلاً بك</h2>
       <p>سجّل الدخول للمتابعة أو أنشئ حساب مسافر جديد.</p>
       <form className="auth-form" onSubmit={e => { e.preventDefault(); void enter(false); }}>

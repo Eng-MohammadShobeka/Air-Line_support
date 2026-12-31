@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { logout, session, Session, useData } from "../lib/api";
+import BrandMark from "./BrandMark";
 
 const LINKS = {
   customer: [["/customer", "المحادثة"], ["/customer/history", "محادثاتي"]],
@@ -29,7 +30,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     {s && path !== "/" && <header className="app-header">
       <div className="header-inner">
         <Link className="brand" href={`/${s.role}`} aria-label="العودة إلى الرئيسية">
-          <span className="brand-mark" aria-hidden="true">✦</span>
+          <BrandMark className="brand-mark" />
           <span className="brand-copy">مساندة الرحلات<small>منصة خدمة عملاء الطيران</small></span>
         </Link>
         <nav className="primary-nav" aria-label="التنقل الرئيسي">
